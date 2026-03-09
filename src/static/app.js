@@ -7,7 +7,13 @@ document.addEventListener("DOMContentLoaded", () => {
   // Function to fetch activities from API
   async function fetchActivities() {
     try {
-      const response = await fetch("/activities");
+      // clear dropdown so repeated calls don't duplicate entries
+      activitySelect.innerHTML = '<option value="">-- Select an activity --</option>';
+      // add a timestamp query param and force reload to avoid any caching
+      const response = await fetch(
+        "/activities?ts=" + Date.now(),
+        { cache: "reload" }
+      );
       const activities = await response.json();
 
       // Clear loading message
@@ -20,14 +26,33 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const spotsLeft = details.max_participants - details.participants.length;
 
+        // build a bulleted list of existing participants
+        const participantsHtml = details.participants.length
+          ? `<p><strong>Participants:</strong></p>
+             <ul class="participants-list">
+               ${details.participants
+                 .map(
+                   p =>
+                     `<li>${p} <span class="remove-participant" data-activity="${name}" data-email="${p}">&#10006;</span></li>`
+                 )
+                 .join("")}
+             </ul>`
+          : "<p><strong>Participants:</strong> None yet</p>";
+
         activityCard.innerHTML = `
           <h4>${name}</h4>
           <p>${details.description}</p>
           <p><strong>Schedule:</strong> ${details.schedule}</p>
           <p><strong>Availability:</strong> ${spotsLeft} spots left</p>
+          ${participantsHtml}
         `;
 
         activitiesList.appendChild(activityCard);
+
+        // attach delete listeners
+        activityCard.querySelectorAll(".remove-participant").forEach(el => {
+          el.addEventListener("click", handleRemoveParticipant);
+        });
 
         // Add option to select dropdown
         const option = document.createElement("option");
@@ -62,6 +87,8 @@ document.addEventListener("DOMContentLoaded", () => {
         messageDiv.textContent = result.message;
         messageDiv.className = "success";
         signupForm.reset();
+        // refresh displayed activities so participant list updates
+        await fetchActivities();
       } else {
         messageDiv.textContent = result.detail || "An error occurred";
         messageDiv.className = "error";
@@ -80,6 +107,38 @@ document.addEventListener("DOMContentLoaded", () => {
       console.error("Error signing up:", error);
     }
   });
+
+  // remove handler function
+  async function handleRemoveParticipant(event) {
+    const span = event.currentTarget;
+    const activityName = span.dataset.activity;
+    const email = span.dataset.email;
+
+    try {
+      const resp = await fetch(
+        `/activities/${encodeURIComponent(activityName)}/signup?email=${encodeURIComponent(email)}`,
+        { method: "DELETE" }
+      );
+      const result = await resp.json();
+      if (resp.ok) {
+        messageDiv.textContent = result.message;
+        messageDiv.className = "success";
+        // refresh list of activities to show updated participants
+        await fetchActivities();
+      } else {
+        messageDiv.textContent = result.detail || "Failed to remove participant";
+        messageDiv.className = "error";
+      }
+      messageDiv.classList.remove("hidden");
+      setTimeout(() => messageDiv.classList.add("hidden"), 5000);
+    } catch (err) {
+      console.error("Error removing participant:", err);
+      messageDiv.textContent = "Failed to remove participant";
+      messageDiv.className = "error";
+      messageDiv.classList.remove("hidden");
+      setTimeout(() => messageDiv.classList.add("hidden"), 5000);
+    }
+  }
 
   // Initialize app
   fetchActivities();
